@@ -13,7 +13,7 @@ for (const f of [...loaded, ...extra]) {
 const L = new Map(), D = new Set(), S = new Set(), str = v => typeof v === 'string' && v.trim(), arr = v => Array.isArray(v) && v.length && v.every(str);
 for (const [f, p] of packs) {
   if (!['zbrush', 'maya', 'marvelous-designer'].includes(p.subject)) errs.push(`${f}: unknown subject ${p.subject}`);
-  for (const k of Object.keys(p)) if (!['subject', 'name', 'lessons', 'path', 'diagrams', 'workflows', 'refs', 'patch'].includes(k)) errs.push(`${f}: unknown key ${k}`);
+  for (const k of Object.keys(p)) if (!['subject', 'name', 'lessons', 'path', 'diagrams', 'workflows', 'refs', 'patch', 'guides'].includes(k)) errs.push(`${f}: unknown key ${k}`);
   for (const d of p.diagrams || []) { if (D.has(d.id)) errs.push(`${f}: diagram id ${d.id} used twice`); D.add(d.id); if (!str(d.svg) || !str(d.title) || !str(d.caption)) errs.push(`${f}: diagram ${d.id} is incomplete`); if (/<script|<svg|\son\w+=|href|\sid=/i.test(d.svg)) errs.push(`${f}: diagram ${d.id} has markup that is not allowed`); }
   for (const l of p.lessons || []) { if (L.has(l.id)) errs.push(`${f}: lesson id ${l.id} used twice`); L.set(l.id, l); l._f = f; }
   for (const w of p.workflows || []) if (!str(w.title) || !arr(w.steps)) errs.push(`${f}: a workflow is incomplete`);
@@ -43,12 +43,25 @@ for (const [f, p] of packs) for (const s of p.path || []) {
   for (const id of s.lessons || []) if (!L.has(id)) errs.push(`${f}: stage ${s.id} uses unknown lesson ${id}`);
   if (s.project && (!str(s.project.title) || !arr(s.project.steps))) errs.push(`${f}: stage ${s.id} project is incomplete`);
 }
-console.log(`${L.size} lessons, ${S.size} stages, ${D.size} diagrams. Correct answer positions: ${JSON.stringify(pos)}`);
+const G = new Set();
+for (const [f, p] of packs) for (const g of p.guides || []) {
+  const e = m => errs.push(`${f}: guide ${g.id}: ${m}`);
+  if (!/^[\w-]{1,60}$/.test(g.id || '') || G.has(g.id)) e('id is missing or used twice'); G.add(g.id);
+  if (!str(g.title) || !str(g.intro) || !Array.isArray(g.stages) || !g.stages.length) { e('needs title, intro and stages'); continue; }
+  if (g.subjects && !g.subjects.every(x => ['zbrush', 'maya', 'marvelous-designer'].includes(x))) e('unknown subject');
+  g.stages.forEach((s, i) => {
+    if (!str(s.title) || !str(s.app) || !str(s.goal) || !str(s.why) || !arr(s.steps) || !arr(s.check)) e(`stage ${i + 1} needs title, app, goal, why, steps and check`);
+    if (s.settings && !s.settings.every(x => Array.isArray(x) && x.length === 3 && x.every(str))) e(`stage ${i + 1}: each setting is [name, value, reason]`);
+    if (s.fix && !s.fix.every(x => Array.isArray(x) && x.length === 2 && x.every(str))) e(`stage ${i + 1}: each fix is [problem, answer]`);
+    if (s.diagram && !D.has(s.diagram)) e(`unknown diagram ${s.diagram}`);
+  });
+}
+console.log(`${G.size} guides, ${L.size} lessons, ${S.size} stages, ${D.size} diagrams. Correct answer positions: ${JSON.stringify(pos)}`);
 warns.forEach(w => console.log('note: ' + w)); errs.forEach(e => console.log('ERROR ' + e));
 if (errs.length) process.exit(1);
 if (stamp) {
   const h = crypto.createHash('sha256');
-  for (const f of ['index.html', 'style.css', 'app.js', 'sw.js', 'manifest.json', ...box.self.ACADEMY_SUBJECT_FILES]) h.update(f).update(fs.readFileSync(path.join(here, f)));
+  for (const f of ['index.html', 'style.css', 'app.js', 'art.js', 'fonts/gabarito.woff2', 'sw.js', 'manifest.json', ...box.self.ACADEMY_SUBJECT_FILES]) h.update(f).update(fs.readFileSync(path.join(here, f)));
   const v = '3.0-' + h.digest('hex').slice(0, 8), p = path.join(here, 'files.js');
   fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/ACADEMY_VERSION = '[^']*'/, `ACADEMY_VERSION = '${v}'`)); console.log('version ' + v);
 }

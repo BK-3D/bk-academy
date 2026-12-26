@@ -2,13 +2,14 @@
 /* ---------- content registry ---------- */
 const SUBJECTS = new Map([
   ['zbrush', 'ZBrush'], ['maya', 'Maya'], ['marvelous-designer', 'Marvelous Designer']
-].map(([id, name]) => [id, { id, name, lessons: [], path: [], diagrams: [], workflows: [], refs: [] }]));
-const PATCHES = [];
+].map(([id, name]) => [id, { id, name, lessons: [], path: [], diagrams: [], workflows: [], refs: [], guides: [] }]));
+const PATCHES = [], GUIDE = new Map();
 function ACADEMY_ADD(pack) {
   let s = SUBJECTS.get(pack.subject);
-  if (!s) SUBJECTS.set(pack.subject, s = { id: pack.subject, name: pack.name || pack.subject, lessons: [], path: [], diagrams: [], workflows: [], refs: [] });
+  if (!s) SUBJECTS.set(pack.subject, s = { id: pack.subject, name: pack.name || pack.subject, lessons: [], path: [], diagrams: [], workflows: [], refs: [], guides: [] });
   if (pack.name) s.name = pack.name;
   for (const k of ['lessons', 'path', 'diagrams', 'workflows', 'refs']) if (pack[k]) s[k].push(...pack[k]);
+  for (const g of pack.guides || []) GUIDE.set(g.id, { subjects: [pack.subject], ...g });
   if (pack.patch) PATCHES.push(pack.patch);
 }
 self.ACADEMY_ADD = ACADEMY_ADD;
@@ -20,12 +21,15 @@ function indexContent() {
     for (const d of s.diagrams) DIAGRAM.set(d.id, d);
   }
   for (const p of PATCHES) for (const [id, fields] of Object.entries(p)) if (LESSON.has(id)) Object.assign(LESSON.get(id), fields);
+  for (const g of GUIDE.values()) for (const id of g.subjects) SUBJECTS.get(id)?.guides.push(g);
+  const old = new Set([...GUIDE.values()].flatMap(g => g.replaces || []));
+  for (const s of SUBJECTS.values()) s.workflows = s.workflows.filter(w => !old.has(w.title));
   for (const s of SUBJECTS.values()) for (const st of s.path) st.lessons = st.lessons.filter(id => LESSON.has(id));
 }
 
 /* ---------- saved state (same key as version 2, so old progress carries over) ---------- */
-const KEY = 'bk-academy-v1', DAY = 864e5, NEW_PER_DAY = 10;
-const blank = () => ({ done: [], favorites: [], notes: {}, quiz: {}, last: null, schedule: {}, exams: [], ticks: {}, subject: 'zbrush', fresh: { day: '', n: 0 } });
+const KEY = 'bk-academy-v1', DAY = 864e5, NEW_PER_DAY = 10, RATES = [0.8, 1, 1.2, 1.4];
+const blank = () => ({ done: [], favorites: [], notes: {}, quiz: {}, last: null, schedule: {}, exams: [], ticks: {}, subject: 'zbrush', fresh: { day: '', n: 0 }, look: 'auto', voice: { rate: 1, name: '', next: true } });
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const okId = k => typeof k === 'string' && /^[\w-]{1,80}$/.test(k);
 function clean(raw) {
@@ -43,6 +47,8 @@ function clean(raw) {
   if (okId(raw.last)) s.last = raw.last;
   if (okId(raw.subject)) s.subject = raw.subject;
   if (isObj(raw.fresh) && typeof raw.fresh.day === 'string' && Number.isInteger(raw.fresh.n)) s.fresh = { day: raw.fresh.day, n: raw.fresh.n };
+  if (['auto', 'light', 'dark'].includes(raw.look)) s.look = raw.look;
+  if (isObj(raw.voice)) s.voice = { rate: RATES.includes(raw.voice.rate) ? raw.voice.rate : 1, name: typeof raw.voice.name === 'string' ? raw.voice.name : '', next: raw.voice.next !== false };
   return s;
 }
 let state = blank();
@@ -74,27 +80,31 @@ function ask(slot, lesson, qi) {
 }
 function questionHtml(slot, after) {
   const a = asked[slot], q = LESSON.get(a.id).quiz[a.qi], open = a.pick === null, ok = a.pick === q.correct;
-  return `<h3>${esc(q.q)}</h3>${a.order.map(i => {
+  return `<h3 data-say>${esc(q.q)}</h3>${a.order.map(i => {
     const mark = open ? '' : i === q.correct ? ' right' : i === a.pick ? ' wrong' : '';
-    return `<button class="ans${mark}" data-do="pick" data-slot="${slot}" data-i="${i}" ${open ? '' : 'disabled'}>${mark === ' right' ? '✓ ' : mark ? '✗ ' : ''}${esc(q.answers[i])}</button>`;
-  }).join('')}${open ? '' : `<p role="status"><strong class="${ok ? 'good' : 'bad'}">${ok ? 'Correct.' : 'Not quite.'}</strong> ${esc(q.why)}</p>${after(ok)}`}`;
+    return `<button class="ans${mark}" data-do="pick" data-slot="${slot}" data-i="${i}" ${open ? 'data-say' : 'disabled'}>${mark === ' right' ? '✓ ' : mark ? '✗ ' : ''}${esc(q.answers[i])}</button>`;
+  }).join('')}${open ? '' : `<p role="status"><strong class="${ok ? 'good' : 'bad'}">${ok ? 'That’s right.' : 'Not quite.'}</strong> ${esc(q.why)}</p>${after(ok)}`}`;
 }
 
 /* ---------- pieces ---------- */
 function item(l) {
-  return `<li><button class="item" data-go="lesson-${esc(l.id)}"><i class="dot ${isDone(l.id) ? 'on' : ''}" aria-hidden="true">${isDone(l.id) ? '✓' : ''}</i><span>${esc(l.title)}<small>${esc(l.group)}${l.level ? ' · ' + esc(l.level) : ''}${isDone(l.id) ? ' · learned' : ''}</small></span>${state.favorites.includes(l.id) ? '<b aria-label="Favorite">★</b>' : ''}</button></li>`;
+  return `<li><button class="item" data-go="lesson-${esc(l.id)}"><i class="dot ${isDone(l.id) ? 'on' : ''}" aria-hidden="true">${isDone(l.id) ? CHECK : ''}</i><span>${esc(l.title)}<small>${esc(l.group)}${l.level ? ' · ' + esc(l.level) : ''}${isDone(l.id) ? ' · learned' : ''}</small></span>${state.favorites.includes(l.id) ? '<b aria-label="Favorite">★</b>' : ''}</button></li>`;
 }
+const CHECK = '<svg viewBox="0 0 24 24"><path d="M5 13l4.500 4.500L19 7"/></svg>';
+const SOUND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9zM16 8a5.500 5.500 0 010 8l1.300 1.400a7.500 7.500 0 000-10.800z"/></svg>';
+const listenButton = t => canSpeak ? `<button class="listen" data-do="listen">${SOUND}${t}</button>` : '';
+const minutes = l => Math.max(1, Math.round([l.what, l.why, l.settings, l.use, l.warning, ...l.steps].join(' ').split(' ').length / 130));
 const list = a => `<ul class="list">${a.map(item).join('')}</ul>`;
 function figure(d) {
   return `<figure><svg viewBox="${esc(d.viewBox || '0 0 350 145')}" role="img" aria-label="${esc(d.title)}">${d.svg}</svg><figcaption>${esc(d.title)}. ${esc(d.caption)}</figcaption></figure>`;
 }
 function ticks(key, items) {
   const on = state.ticks[key] || [];
-  return items.map((t, i) => `<label class="tick"><input type="checkbox" data-tick="${esc(key)}" data-i="${i}" ${on.includes(i) ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('');
+  return items.map((t, i) => `<label class="tick"><input type="checkbox" data-tick="${esc(key)}" data-i="${i}" ${on.includes(i) ? 'checked' : ''}><span data-say>${esc(t)}</span></label>`).join('');
 }
 function exercise(key, p) {
-  if (typeof p === 'string') return `<p>${esc(p)}</p>`;
-  return `<p>${esc(p.task || '')}</p>${ticks(key, p.steps || [])}${p.check?.length ? `<p class="muted">It worked if:</p>${ticks(key + '-check', p.check)}` : ''}`;
+  if (typeof p === 'string') return `<p data-say>${esc(p)}</p>`;
+  return `<p data-say>${esc(p.task || '')}</p>${ticks(key, p.steps || [])}${p.check?.length ? `<p class="muted" data-say>It worked if:</p>${ticks(key + '-check', p.check)}` : ''}`;
 }
 function nextUp(s) {
   const order = s.path.length ? s.path.flatMap(p => p.lessons).map(id => LESSON.get(id)) : s.lessons;
@@ -111,83 +121,115 @@ const TABS = [
   ['setup', 'Settings', 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4']];
 let route = ['home'], learnMode = null, query = '', filter = 'All', exam = null, session = null;
 
+const APP_ID = { ZBrush: 'zbrush', Maya: 'maya', 'Marvelous Designer': 'marvelous-designer' };
+const GREET = {
+  zbrush: ['Let’s get some clay on your hands.', 'Ready to sculpt?'],
+  maya: ['Let’s build something clean.', 'Ready to model?'],
+  'marvelous-designer': ['Let’s make some clothes.', 'Ready to sew?']
+};
+const back = '<button class="plain" data-do="back">‹ Back</button>';
+const steps = a => `<ol class="steps">${a.map(x => `<li data-say>${esc(x)}</li>`).join('')}</ol>`;
+/* A screen returns { top, body }: top sits on the subject colour, body on the page. */
 const SCREENS = {
   home() {
-    const s = sub(); if (!s.lessons.length) return `<h1>${esc(s.name)}</h1>` + emptySubject(s);
-    const p = pct(s.lessons), n = nextUp(s), last = LESSON.get(state.last), due = dueCards(s).length;
-    return `<h1>${esc(s.name)}</h1>
-    <div class="panel"><p><strong>${s.lessons.filter(l => isDone(l.id)).length}</strong> of ${s.lessons.length} lessons learned</p>${bar(p)}
-      ${n ? `<p class="muted">Next: ${esc(n.title)}</p><button class="primary wide" data-go="lesson-${esc(n.id)}">${p ? 'Continue' : 'Start learning'}</button>` : '<p class="good">You have learned every lesson here.</p>'}
-      ${last && last.subject === s.id && last !== n ? `<button class="plain" data-go="lesson-${esc(last.id)}">Back to ${esc(last.title)}</button>` : ''}</div>
-    <div class="panel"><h3>Daily review</h3><p>${due ? `${plural(due, 'question')} ready.` : 'You are caught up for today.'}</p>${due ? '<button class="wide" data-do="start-review">Start review</button>' : ''}</div>
-    ${s.workflows.length ? `<h2>Production workflows</h2><div class="panel">${s.workflows.map(w => `<details><summary>${esc(w.title)}</summary><ol class="steps">${w.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>`).join('')}</div>` : ''}
-    <h2>Subjects</h2><ul class="list">${[...SUBJECTS.values()].map(x => `<li><button class="item" data-subject="${esc(x.id)}"><span>${esc(x.name)}<small>${x.lessons.length ? `${plural(x.lessons.length, 'lesson')} · ${pct(x.lessons)}% learned` : 'Coming soon'}</small></span></button></li>`).join('')}</ul>`;
+    const s = sub(), h = new Date().getHours(), hello = h < 5 ? 'Still up?' : h < 12 ? 'Good morning.' : h < 18 ? 'Good afternoon.' : 'Good evening.', g = GREET[s.id] || ['', 'Ready to learn?'];
+    const top = `<div class="wrap hero"><div><h1>${hello}<br>${g[1]}</h1><p>${g[0]}</p></div>${self.ACADEMY_ART?.[s.id] || ''}</div>`;
+    if (!s.lessons.length) return { top, body: emptySubject(s) };
+    const learned = s.lessons.filter(l => isDone(l.id)).length, n = nextUp(s), last = LESSON.get(state.last), due = dueCards(s).length, st = n && s.path.find(p => p.lessons.includes(n.id));
+    return { top, body: `<section class="panel now-up">${n ? `<h2 style="margin-top:0">${esc(n.title)}</h2><p>${learned ? 'Next up for you' : 'A good place to start'}${st ? `, in “${esc(st.title)}”` : ''}. About ${plural(minutes(n), 'minute')}.</p>
+      <button class="primary wide" data-go="lesson-${esc(n.id)}">${learned ? 'Carry on' : 'Start here'}</button>` : '<h2 style="margin-top:0">You’ve learned it all</h2><p>Every lesson here is done. Keep it fresh with a review.</p>'}
+      ${last && last.subject === s.id && last !== n ? `<button class="plain" data-go="lesson-${esc(last.id)}">Go back to ${esc(last.title)}</button>` : ''}${bar(pct(s.lessons))}<p><small>${learned} of ${s.lessons.length} lessons learned</small></p></section>
+    ${due ? `<h2>Quick review</h2><p>${plural(due, 'question')} to keep things in your head. It only takes a few minutes.</p><button class="wide" data-do="start-review">Ask me</button>` : `<h2>Quick review</h2><p>You’re all caught up. Nothing to review until later.</p>`}
+    ${s.guides.length ? `<h2>Full workflows, start to finish</h2><ul class="list">${s.guides.map(x => `<li><button class="item" data-go="guide-${esc(x.id)}"><span>${esc(x.title)}<small>${plural(x.stages.length, 'stage')}: ${esc([...new Set(x.stages.map(y => y.app))].join(', '))}</small></span></button></li>`).join('')}</ul>` : ''}
+    ${s.workflows.length ? `<h2>Short checklists</h2>${s.workflows.map(w => `<details><summary>${esc(w.title)}</summary><ol class="steps">${w.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>`).join('')}` : ''}` };
   },
   learn() {
-    const s = sub(); if (!s.lessons.length) return `<h1>Learn</h1>` + emptySubject(s);
-    const modes = [...(s.path.length ? [['path', 'Path']] : []), ['library', 'All lessons'], ...(s.diagrams.length ? [['diagrams', 'Diagrams']] : [])];
+    const s = sub(), title = `<h1>Learn ${esc(s.name)}</h1>`; if (!s.lessons.length) return { top: title, body: emptySubject(s) };
+    const modes = [...(s.path.length ? [['path', 'Path']] : []), ['library', 'All lessons'], ...(s.diagrams.length ? [['diagrams', 'Drawings']] : [])];
     const mode = modes.some(m => m[0] === learnMode) ? learnMode : modes[0][0];
     const seg = modes.length > 1 ? `<div class="seg">${modes.map(([k, t]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${t}</button>`).join('')}</div>` : '';
     let body;
-    if (mode === 'path') body = s.path.map((st, i) => {
-      const ls = st.lessons.map(id => LESSON.get(id)), d = ls.filter(l => isDone(l.id)).length;
-      return `<li><button class="item" data-go="stage-${esc(st.id)}"><i class="dot ${ls.length && d === ls.length ? 'on' : ''}">${ls.length && d === ls.length ? '✓' : i + 1}</i><span>${esc(st.title)}<small>${st.level ? esc(st.level) + ' · ' : ''}${d} of ${ls.length} lessons</small></span></button></li>`;
-    }).join(''), body = `<ul class="list">${body}</ul>`;
+    if (mode === 'path') body = `<p>Take these in order. Each stage builds on the one before it.</p><ul class="list">${s.path.map((st, i) => {
+      const ls = st.lessons.map(id => LESSON.get(id)), d = ls.filter(l => isDone(l.id)).length, all = ls.length && d === ls.length;
+      return `<li><button class="item" data-go="stage-${esc(st.id)}"><i class="dot ${all ? 'on' : ''}">${all ? CHECK : i + 1}</i><span>${esc(st.title)}<small>${st.level ? esc(st.level) + ' · ' : ''}${d} of ${ls.length} lessons</small></span></button></li>`;
+    }).join('')}</ul>`;
     else if (mode === 'diagrams') body = s.diagrams.map(d => figure(d)).join('');
-    else body = `<p><input id="search" type="search" aria-label="Search lessons" placeholder="Search lessons" value="${esc(query)}"></p>
+    else body = `<p><input id="search" type="search" aria-label="Search lessons" placeholder="What are you looking for?" value="${esc(query)}"></p>
       <p><select id="filter" aria-label="Topic">${['All', 'Favorites', 'Not learned yet', ...groups(s)].map(g => `<option ${g === filter ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></p><div id="results">${results()}</div>`;
-    return `<h1>Learn ${esc(s.name)}</h1>${seg}${body}`;
+    return { top: title, body: seg + body };
   },
   stage(id) {
     const s = [...SUBJECTS.values()].find(x => x.path.some(p => p.id === id)), i = s ? s.path.findIndex(p => p.id === id) : -1;
     if (i < 0) return missing(); const st = s.path[i], next = s.path[i + 1];
-    return `<button class="plain" data-do="back">‹ Back</button><h1>${esc(st.title)}</h1><p>${esc(st.goal || '')}</p>${list(st.lessons.map(x => LESSON.get(x)))}
-      ${st.project ? `<h2>Project: ${esc(st.project.title)}</h2><div class="panel">${exercise('stage-' + st.id, { steps: st.project.steps, check: st.project.check })}</div>` : ''}
-      ${next ? `<button class="wide" data-go="stage-${esc(next.id)}">Next stage: ${esc(next.title)}</button>` : ''}`;
+    return { top: `${back}<h1>${esc(st.title)}</h1><p>${esc(st.goal || '')}</p>`, body: `${list(st.lessons.map(x => LESSON.get(x)))}
+      ${st.project ? `<h2>Now make something: ${esc(st.project.title)}</h2><div class="panel">${ticks('stage-' + st.id, st.project.steps)}${st.project.check?.length ? `<p class="muted">It worked if:</p>${ticks('stage-' + st.id + '-check', st.project.check)}` : ''}</div>` : ''}
+      ${next ? `<button class="wide" data-go="stage-${esc(next.id)}">Next stage: ${esc(next.title)}</button>` : ''}` };
   },
   lesson(id) {
     const l = LESSON.get(id); if (!l) return missing();
-    const s = SUBJECTS.get(l.subject), st = s.path.find(p => p.lessons.includes(id));
-    const order = st ? st.lessons : s.lessons.filter(x => x.group === l.group).map(x => x.id), next = LESSON.get(order[order.indexOf(id) + 1]);
-    const d = DIAGRAM.get(l.diagram), url = safeUrl(l.source), dl = (k, v) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '';
+    const next = nextLesson(l), d = DIAGRAM.get(l.diagram), url = safeUrl(l.source);
     if (!asked.lesson || asked.lesson.id !== id) ask('lesson', l, 0);
-    return `<button class="plain" data-do="back">‹ Back</button><h1>${esc(l.title)}</h1><p class="muted">${esc(l.path)}</p><p>${esc(l.what)}</p>${l.why ? `<p>${esc(l.why)}</p>` : ''}
+    return { top: `${back}<h1 data-say>${esc(l.title)}</h1><p>${esc(l.path)}</p>${listenButton('Read it to me')}`,
+      body: `<p class="lead" data-say>${esc(l.what)}</p>${l.why ? `<p data-say>${esc(l.why)}</p>` : ''}
       ${d ? figure(d) : ''}
-      <h2>How to use it</h2><ol class="steps">${l.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
-      ${l.keys?.length ? `<h2>Shortcuts</h2><div class="panel"><table>${l.keys.map(k => `<tr><td><kbd>${esc(k[0])}</kbd></td><td>${esc(k[1])}</td></tr>`).join('')}</table></div>` : ''}
-      <h2>Good to know</h2><div class="panel"><dl>${dl('Settings', l.settings)}${dl('In production', l.use)}${dl('Common mistake', l.warning)}</dl></div>
-      <h2>Practice</h2><div class="panel">${exercise(l.id, l.practice)}</div>
-      <h2>Check yourself</h2><div class="panel" id="q-lesson">${lessonQuestion()}</div>
+      <h2 data-say>How to do it</h2>${steps(l.steps)}
+      ${l.keys?.length ? `<h2 data-say="Shortcuts">Shortcuts</h2><div class="panel"><table>${l.keys.map(k => `<tr data-say="${esc(k[0])}: ${esc(k[1])}."><td><kbd>${esc(k[0])}</kbd></td><td>${esc(k[1])}</td></tr>`).join('')}</table></div>` : ''}
+      <h2 data-say>About the settings</h2><p data-say>${esc(l.settings)}</p>
+      <h2 data-say>When you’ll use it</h2><p data-say>${esc(l.use)}</p>
+      <div class="note"><h3 data-say>Watch out for this</h3><p data-say>${esc(l.warning)}</p></div>
+      <h2 data-say>Your turn</h2><div class="panel">${exercise(l.id, l.practice)}</div>
+      <h2 data-say>Did it stick?</h2><div class="panel" id="q-lesson">${lessonQuestion()}</div>
       <h2>Your notes</h2><textarea data-note="${esc(id)}" aria-label="Your notes" placeholder="What did you find out?">${esc(state.notes[id])}</textarea><small>Saved on this phone as you type.</small>
-      <div class="row" style="margin-top:16px"><button class="${isDone(id) ? '' : 'primary'}" data-do="done" data-id="${esc(id)}">${isDone(id) ? 'Mark as not learned' : 'Mark as learned'}</button><button data-do="fav" data-id="${esc(id)}" aria-pressed="${state.favorites.includes(id)}">${state.favorites.includes(id) ? '★ Favorite' : '☆ Favorite'}</button></div>
-      ${next ? `<button class="wide" style="margin-top:8px" data-go="lesson-${esc(next.id)}">Next: ${esc(next.title)}</button>` : ''}
-      ${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener">Official help page (needs internet)</a></p>` : ''}`;
+      <div class="row" style="margin-top:22px"><button class="${isDone(id) ? '' : 'primary'}" data-do="done" data-id="${esc(id)}">${isDone(id) ? 'I need this again' : 'I’ve got this'}</button><button data-do="fav" data-id="${esc(id)}" aria-pressed="${state.favorites.includes(id)}">${state.favorites.includes(id) ? '★ Favorite' : '☆ Favorite'}</button></div>
+      ${next ? `<button class="wide" style="margin-top:10px" data-go="lesson-${esc(next.id)}">Next: ${esc(next.title)}</button>` : ''}
+      ${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener">Official help page (needs internet)</a></p>` : ''}` };
+  },
+  guide(id) {
+    const g = GUIDE.get(id); if (!g) return missing();
+    return { top: `${back}<h1 data-say>${esc(g.title)}</h1>${listenButton('Read it to me')}`,
+      body: `<p class="lead" data-say>${esc(g.intro)}</p>${g.needs?.length ? `<h2 data-say>Have this ready</h2><div class="panel">${ticks(id + '-needs', g.needs)}</div>` : ''}
+      <h2>The route</h2><ul class="list">${g.stages.map((st, i) => `<li><button class="item" data-jump="part-${i}"><i class="dot">${i + 1}</i><span>${esc(st.title)}<small>${esc(st.app)}</small></span></button></li>`).join('')}</ul>
+      ${g.stages.map((st, i) => { const d = DIAGRAM.get(st.diagram); return `<section id="part-${i}"><h2 data-say="Stage ${i + 1}, in ${esc(st.app)}. ${esc(st.title)}.">${i + 1}. ${esc(st.title)}</h2><span class="badge" data-s="${esc(APP_ID[st.app] || '')}">${esc(st.app)}</span><p class="lead" data-say>${esc(st.goal)}</p><p data-say>${esc(st.why)}</p>${d ? figure(d) : ''}
+        <h3 data-say>Do this</h3>${ticks(`${id}-${i}`, st.steps)}
+        ${st.settings?.length ? `<div class="panel"><h3 data-say>Settings</h3>${st.settings.map(x => `<div class="set"><b data-say="${esc(x[0])}: ${esc(x[1])}."><span>${esc(x[0])}</span><em>${esc(x[1])}</em></b><p data-say>${esc(x[2])}</p></div>`).join('')}</div>` : ''}
+        <h3 data-say>Before you move on</h3>${ticks(`${id}-${i}-check`, st.check || [])}
+        ${st.fix?.length ? `<div class="note"><h3 data-say>If it goes wrong</h3>${st.fix.map(x => `<p data-say><b>${esc(x[0])}</b><br>${esc(x[1])}</p>`).join('')}</div>` : ''}</section>`; }).join('')}
+      ${(g.sources || []).filter(safeUrl).length ? `<h2>Where this comes from</h2>${g.sources.filter(safeUrl).map(u => `<p><a href="${esc(u)}" target="_blank" rel="noopener">${esc(new URL(u).hostname.replace('www.', ''))}</a></p>`).join('')}` : ''}` };
   },
   review() {
-    const s = sub(); if (!s.lessons.length) return `<h1>Review</h1>` + emptySubject(s);
-    if (session) return `<h1>Daily review</h1>${reviewHtml()}`;
-    if (exam) return `<h1>Practice exam</h1>${examHtml()}`;
+    const s = sub(), top = t => `<h1>${t}</h1>`; if (!s.lessons.length) return { top: top('Review'), body: emptySubject(s) };
+    if (session) return { top: top('Quick review'), body: reviewHtml() };
+    if (exam) return { top: top('Practice exam'), body: examHtml() };
     const due = dueCards(s).length, hist = state.exams.filter(x => x.subject === s.id).slice(-10).reverse();
-    return `<h1>Review ${esc(s.name)}</h1><div class="panel"><h3>Daily review</h3><p>${due ? `${plural(due, 'question')} ready. Ones you find hard come back sooner.` : 'You are caught up. Come back tomorrow, or take an exam.'}</p>${due ? '<button class="primary wide" data-do="start-review">Start review</button>' : ''}</div>
-      <div class="panel"><h3>Practice exam</h3><p><label>Topic<select id="examGroup">${['All', ...groups(s)].map(g => `<option>${esc(g)}</option>`).join('')}</select></label></p><p><label>Questions<select id="examCount"><option>10</option><option>25</option><option>50</option></select></label></p><button class="wide" data-do="start-exam">Start exam</button></div>
-      ${hist.length ? `<h2>Recent exams</h2><div class="panel"><table>${hist.map(x => `<tr><td>${esc(x.group)}</td><td>${x.score} of ${x.total}</td><td class="muted">${esc(new Date(x.date).toLocaleDateString())}</td></tr>`).join('')}</table></div>` : ''}`;
+    return { top: top('Let’s see what stuck'), body: `<h2 style="margin-top:0">Quick review</h2><p>${due ? `${plural(due, 'question')} waiting. The ones you find hard come back sooner.` : 'You’re all caught up. Come back tomorrow, or try an exam.'}</p>${due ? '<button class="primary wide" data-do="start-review">Ask me</button>' : ''}
+      <h2>Practice exam</h2><p><label>Topic<select id="examGroup">${['All', ...groups(s)].map(g => `<option>${esc(g)}</option>`).join('')}</select></label></p><p><label>How many questions<select id="examCount"><option>10</option><option>25</option><option>50</option></select></label></p><button class="wide" data-do="start-exam">Start exam</button>
+      ${hist.length ? `<h2>Your last exams</h2><table>${hist.map(x => `<tr><td>${esc(x.group)}</td><td>${x.score} of ${x.total}</td><td class="muted">${esc(new Date(x.date).toLocaleDateString())}</td></tr>`).join('')}</table>` : ''}` };
   },
   progress() {
-    const s = sub(); if (!s.lessons.length) return `<h1>Progress</h1>` + emptySubject(s);
-    const noted = s.lessons.filter(l => state.notes[l.id]);
-    return `<h1>${esc(s.name)} progress</h1><div class="panel"><p><strong>${pct(s.lessons)}%</strong> learned</p>${bar(pct(s.lessons))}<p class="muted">${s.lessons.filter(l => state.quiz[l.id]).length} of ${s.lessons.length} questions answered correctly at least once</p></div>
-      <h2>By topic</h2><div class="panel">${groups(s).map(g => { const a = s.lessons.filter(l => l.group === g); return `<p>${esc(g)} <small>${a.filter(l => isDone(l.id)).length} of ${a.length}</small></p>${bar(pct(a))}`; }).join('')}</div>
-      ${noted.length ? `<h2>Your notes</h2>${noted.map(l => `<div class="panel"><h3>${esc(l.title)}</h3><p style="white-space:pre-wrap">${esc(state.notes[l.id])}</p><button class="plain" data-go="lesson-${esc(l.id)}">Open lesson</button></div>`).join('')}` : ''}`;
+    const s = sub(); if (!s.lessons.length) return { top: '<h1>Your progress</h1>', body: emptySubject(s) };
+    const noted = s.lessons.filter(l => state.notes[l.id]), n = s.lessons.filter(l => isDone(l.id)).length;
+    return { top: `<h1>${n ? `${plural(n, 'lesson')} learned` : 'Your progress starts here'}</h1><p>${s.lessons.filter(l => state.quiz[l.id]).length} of ${s.lessons.length} questions answered right at least once.</p>`,
+      body: `<h2 style="margin-top:0">By topic</h2><div class="panel">${groups(s).map(g => { const a = s.lessons.filter(l => l.group === g); return `<p>${esc(g)} <small>${a.filter(l => isDone(l.id)).length} of ${a.length}</small></p>${bar(pct(a))}`; }).join('')}</div>
+      ${noted.length ? `<h2>Your notes</h2>${noted.map(l => `<div class="panel"><h3>${esc(l.title)}</h3><p style="white-space:pre-wrap">${esc(state.notes[l.id])}</p><button class="plain" data-go="lesson-${esc(l.id)}">Open lesson</button></div>`).join('')}` : ''}` };
   },
   setup() {
-    const refs = sub().refs.filter(r => safeUrl(r.url));
-    return `<h1>Settings</h1><div class="panel"><h3>Back up your progress</h3><p>Your progress and notes are stored only in this app on this phone. Save a backup now and then.</p><button class="primary wide" data-do="backup">Save a backup</button><p><label>Restore from a backup<input type="file" id="restore" accept="application/json,.json"></label></p><div id="restoring" hidden><p>This replaces the progress and notes in the app with the backup.</p><button class="wide" data-do="apply-restore">Replace with backup</button></div></div>
-      <div class="panel"><h3>Put it on your iPhone</h3><ol class="steps"><li>Open this page in Safari.</li><li>Tap Share, then Add to Home Screen.</li><li>Open BK Academy from the new icon while you are online. Wait until this page says it is ready offline.</li></ol><p>Always study from the icon. Safari and the icon keep separate progress.</p><p id="offline" class="good">${esc(offline)}</p></div>
-      ${refs.length ? `<div class="panel"><h3>Official help (needs internet)</h3>${refs.map(r => `<p><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.label)}</a></p>`).join('')}</div>` : ''}
-      <p class="muted">Version ${esc(self.ACADEMY_VERSION)}. Menus can differ between software versions.</p>`;
+    const refs = sub().refs.filter(r => safeUrl(r.url)), v = voices(), cur = bestVoice();
+    return { top: '<h1>Settings</h1>', body: `<h2 style="margin-top:0">Reading aloud</h2>${canSpeak ? `${v.length ? `<p><label>Voice<select id="voice">${v.map(x => `<option value="${esc(x.voiceURI)}" ${x === cur ? 'selected' : ''}>${esc(x.name)} (${esc(accent(x.lang))})${x.localService === false ? ', needs internet' : ''}</option>`).join('')}</select></label></p>` : '<p>The voices are still loading. Tap Hear it once, then come back here.</p>'}
+      <p><label>Speed<select id="rate">${RATES.map(x => `<option value="${x}" ${x === state.voice.rate ? 'selected' : ''}>${RATE_NAME[x]}</option>`).join('')}</select></label></p>
+      <label class="tick"><input type="checkbox" id="autonext" ${state.voice.next ? 'checked' : ''}><span>Go straight on to the next lesson</span></label><button data-do="try-voice">Hear it</button><p><small>The voice comes from your phone. Keep the app open while it reads, because an iPhone can stop it when the screen locks.</small></p>` : '<p>This browser can’t read aloud.</p>'}
+      <h2>Look</h2><div class="seg">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, t]) => `<button data-look="${k}" aria-pressed="${state.look === k}">${t}</button>`).join('')}</div>
+      <h2>Keep your progress safe</h2><p>Your progress and notes live only in this app on this phone, so save a backup now and then.</p><button class="primary wide" data-do="backup">Save a backup</button><p><label>Bring back a backup<input type="file" id="restore" accept="application/json,.json"></label></p><div id="restoring" hidden><p>This replaces the progress and notes in the app with the backup.</p><button class="wide" data-do="apply-restore">Replace with backup</button></div>
+      <h2>Put it on your iPhone</h2><ol class="steps"><li>Open this page in Safari.</li><li>Tap Share, then Add to Home Screen.</li><li>Open BK Academy from the new icon while you’re online. Wait until this page says it’s ready offline.</li></ol><p>Always study from the icon. Safari and the icon keep separate progress.</p><p id="offline" class="good">${esc(offline)}</p>
+      ${refs.length ? `<h2>Official help (needs internet)</h2>${refs.map(r => `<p><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.label)}</a></p>`).join('')}` : ''}
+      <p><small>Version ${esc(self.ACADEMY_VERSION)}. Menus can differ between software versions.</small></p>` };
   }
 };
-const missing = () => `<h1>Lesson not found</h1><p>It may have moved.</p><button data-go="learn">Browse lessons</button>`;
+function nextLesson(l) {
+  const s = SUBJECTS.get(l.subject), st = s.path.find(p => p.lessons.includes(l.id));
+  const order = st ? s.path.flatMap(p => p.lessons) : s.lessons.filter(x => x.group === l.group).map(x => x.id);
+  return LESSON.get(order[order.indexOf(l.id) + 1]);
+}
+const missing = () => ({ top: '<h1>That page isn’t here</h1>', body: '<p>It may have moved.</p><button data-go="learn">Browse lessons</button>' });
 function results() {
   const s = sub(), words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const rank = l => words.every(w => l.title.toLowerCase().includes(w)) ? 0 : 1;
@@ -217,10 +259,10 @@ function startReview() {
 }
 function askReview() { const l = LESSON.get(session.ids[session.pos]); ask('review', l, Math.floor(Math.random() * l.quiz.length)); }
 function reviewHtml() {
-  if (session.pos >= session.ids.length) return `<div class="panel"><h3>Done for now</h3><p>${session.right} of ${session.ids.length} right the first time.</p><button class="primary wide" data-do="end-review">Finish</button></div>`;
+  if (session.pos >= session.ids.length) return `<div class="panel"><h3>That’s it for now</h3><p>${session.right} of ${session.ids.length} right the first time.</p><button class="primary wide" data-do="end-review">Finish</button></div>`;
   const l = LESSON.get(asked.review.id);
   return `<p class="muted">${session.pos + 1} of ${session.ids.length} · ${esc(l.title)}</p><div class="panel">${questionHtml('review', ok => ok
-    ? '<p class="muted">How did that feel?</p><div class="row"><button data-grade="1">Hard</button><button class="primary" data-grade="2">Good</button></div>'
+    ? '<p>How did that feel?</p><div class="row"><button data-grade="1">Hard</button><button class="primary" data-grade="2">Good</button></div>'
     : '<button class="primary wide" data-grade="0">Got it, show me again soon</button>')}</div><div class="row"><button data-go="lesson-${esc(l.id)}">Open lesson</button><button data-do="end-review">Stop</button></div>`;
 }
 function grade(g) {
@@ -255,11 +297,80 @@ function nextExam() {
 
 /* ---------- drawing and navigation ---------- */
 function render(keep) {
-  const y = scrollY, tab = route[0] === 'lesson' || route[0] === 'stage' ? 'learn' : route[0];
-  $('top').innerHTML = `<strong>BK Academy</strong><select id="subj" aria-label="Subject">${[...SUBJECTS.values()].map(s => `<option value="${esc(s.id)}" ${s === sub() ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`;
+  const y = scrollY, tab = ['lesson', 'stage'].includes(route[0]) ? 'learn' : route[0] === 'guide' ? 'home' : route[0], page = SCREENS[route[0]](route[1]);
+  document.body.dataset.s = sub().id;
+  $('top').innerHTML = `<div class="wrap bar1"><strong>BK Academy</strong><select id="subj" aria-label="Subject">${[...SUBJECTS.values()].map(s => `<option value="${esc(s.id)}" ${s === sub() ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>${route[0] === 'home' ? page.top : `<div class="wrap title">${page.top}</div>`}`;
   $('nav').innerHTML = TABS.map(([k, t, p]) => `<button data-go="${k}" ${k === tab ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>${t}</button>`).join('');
-  $('main').innerHTML = SCREENS[route[0]](route[1]);
-  scrollTo(0, keep ? y : 0);
+  $('main').innerHTML = page.body;
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).getPropertyValue('--hero').trim();
+  scrollTo(0, keep ? y : 0); mark();
+}
+function applyLook() { if (state.look === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = state.look; }
+
+/* ---------- reading aloud: walks every [data-say] on the screen in order ---------- */
+const canSpeak = 'speechSynthesis' in self && 'SpeechSynthesisUtterance' in self;
+const RATE_NAME = { 0.8: 'Slow', 1: 'Normal', 1.2: 'A little faster', 1.4: 'Fast' };
+const NOVELTY = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Eddy|Flo|Fred|Good News|Grandma|Grandpa|Jester|Junior|Kathy|Organ|Ralph|Reed|Rocko|Sandy|Shelley|Superstar|Trinoids|Whisper|Wobble|Zarvox)\b/;
+const read = { on: false, playing: false, at: 0, bit: 0, turn: 0, page: '', utter: null, lock: null };
+const accent = lang => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(lang.replace('_', '-').split('-').pop()); } catch (e) { return lang; } };
+function voices() {
+  if (!canSpeak) return [];
+  const all = speechSynthesis.getVoices().filter(v => /^en\b/i.test(v.lang.replace('_', '-'))), good = all.filter(v => !NOVELTY.test(v.name));
+  return [...new Map((good.length ? good : all).map(v => [v.name + v.lang, v])).values()];
+}
+function bestVoice() {
+  const v = voices(), score = x => (/premium/i.test(x.name) ? 40 : /enhanced/i.test(x.name) ? 30 : 0) + (/^(Samantha|Ava|Allison|Daniel|Karen|Moira)/.test(x.name) ? 10 : 0) + (x.name.startsWith('Samantha') ? 5 : 0) + (x.localService !== false ? 50 : 0);
+  return v.find(x => x.voiceURI === state.voice.name) || v.sort((a, b) => score(b) - score(a))[0];
+}
+/* How the software words should sound. */
+const SOUNDS = [[/\s>\s/g, ', then '], [/\bZBrush/g, 'Zee Brush'], [/\bZ(Remesh\w*|Spheres?|Modeler|Sketch|Add|Sub|Plugin)\b/g, 'Zee $1'], [/\bGoZ\b/g, 'Go Zee'], [/\bUVs\b/g, 'you vees'], [/\bUV\b/g, 'you vee'],
+  [/\bSubTool/g, 'sub tool'], [/\bPolyF(rame)?\b/g, 'poly frame'], [/\bSDiv\b/g, 'S Div'], [/\bSmt\b/g, 'Smooth'], [/\bCtrl\b/g, 'Control'], [/(\w)\s?\+\s?(?=\w)/g, '$1 plus '], [/(\d)\s?mm\b/g, '$1 millimeters'], [/(\d)\s?cm\b/g, '$1 centimeters'], [/(\d)\s?px\b/g, '$1 pixels'], [/\b(OBJ|FBX|USD|ZPR|ZTL|ZBP|IMM|LODs?|AO|BPR)\b/g, m => m.split('').join(' ').replace(' s', 's')], [/\s\/\s/g, ' or '], [/×/g, ' by ']];
+const spoken = t => SOUNDS.reduce((s, [a, b]) => s.replace(a, b), t).replace(/\s+/g, ' ').trim();
+/* Short pieces, because iPhones can cut off long ones. */
+function bits(t) {
+  const out = []; let cur = '';
+  for (const s of spoken(t).match(/[^.!?]+(?:[.!?]+(?=\s|$)|[.!?]+|$)/g) || []) { if (cur && (cur + s).length > 180) { out.push(cur.trim()); cur = ''; } cur += s; }
+  if (cur.trim()) out.push(cur.trim()); return out;
+}
+const lines = () => [...document.querySelectorAll('#top [data-say],#main [data-say]')];
+const textOf = el => el.dataset.say || [...el.childNodes].map(n => n.textContent).join(' ');
+function mark(move) {
+  document.querySelectorAll('.now').forEach(e => e.classList.remove('now'));
+  document.body.classList.toggle('reading', read.on); const bar = $('player'); bar.hidden = !read.on; if (!read.on) return;
+  const el = lines()[read.at]; el?.classList.add('now');
+  if (move && el) el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+  $('playing').textContent = el ? textOf(el) : ''; $('playpause').setAttribute('aria-label', read.playing ? 'Pause' : 'Play');
+  $('playpause').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${read.playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l13 8-13 8z'}"/></svg>`;
+}
+function speakNow(move = true) {
+  const turn = ++read.turn, all = lines(), el = all[read.at]; speechSynthesis.cancel();
+  if (!el) return finished();
+  const parts = bits(textOf(el)); mark(move);
+  if (read.bit >= parts.length) { read.at++; read.bit = 0; return speakNow(); }
+  const u = read.utter = new SpeechSynthesisUtterance(parts[read.bit]), v = bestVoice();
+  if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
+  u.rate = state.voice.rate;
+  u.onend = () => { if (turn !== read.turn || !read.playing) return; read.bit++; if (read.bit >= parts.length) { read.at++; read.bit = 0; speakNow(); } else speakNow(false); };
+  u.onerror = e => { if (turn !== read.turn || ['canceled', 'interrupted'].includes(e.error)) return; pauseReading(); notify('Your phone couldn’t start the voice. Tap play to try again, or pick another voice in Settings.'); };
+  speechSynthesis.speak(u);
+}
+function finished() {
+  const l = route[0] === 'lesson' && LESSON.get(route[1]), next = l && state.voice.next && nextLesson(l);
+  if (!next) return stopReading();
+  read.carry = true; go('lesson-' + next.id);
+}
+async function keepAwake(on) {
+  try { if (on && !read.lock) { read.lock = await navigator.wakeLock?.request('screen') || null; read.lock?.addEventListener('release', () => { read.lock = null; }); if (!read.playing) read.lock?.release(); } else if (!on) await read.lock?.release(); } catch (e) { /* the screen may sleep; reading still works */ }
+}
+function startReading(at = 0) { read.on = read.playing = true; read.at = at; read.bit = 0; read.page = here(); keepAwake(true); speakNow(); }
+function pauseReading() { read.playing = false; read.turn++; if (canSpeak) speechSynthesis.cancel(); keepAwake(false); mark(); }
+function stopReading() { read.on = false; pauseReading(); }
+function skip(n) { read.at = Math.max(0, Math.min(lines().length - 1, read.at + n)); read.bit = 0; if (read.playing) speakNow(); else mark(true); }
+if (canSpeak) {
+  speechSynthesis.getVoices();
+  speechSynthesis.addEventListener?.('voiceschanged', () => { if (route[0] === 'setup' && !document.activeElement?.closest?.('select')) render(true); });
+  addEventListener('pagehide', () => speechSynthesis.cancel());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && read.playing) { keepAwake(true); setTimeout(() => { if (read.playing && !speechSynthesis.speaking) speakNow(); }, 400); } });
 }
 const hash = () => { const m = /^(\w+)(?:-(.+))?$/.exec(location.hash.slice(1)); return m && Object.hasOwn(SCREENS, m[1]) ? [m[1], m[2]] : ['home']; };
 const spots = {}; let restoreY = null;
@@ -270,14 +381,16 @@ function onRoute() {
     const l = LESSON.get(route[1]); delete asked.lesson;
     state.last = l.id; state.subject = l.subject; save();
   }
+  if (read.on && !read.carry && read.page !== here()) stopReading();
   notify(''); render();
+  if (read.carry) { read.carry = false; startReading(); return; }
   if (restoreY !== null) { scrollTo(0, restoreY); restoreY = null; }
   else $('main').focus({ preventScroll: true });
 }
 function switchSubject(id) {
-  if (!SUBJECTS.has(id)) return;
+  if (!SUBJECTS.has(id)) return; stopReading();
   state.subject = id; save(); query = ''; filter = 'All'; learnMode = null; exam = session = null;
-  if (route[0] === 'lesson' || route[0] === 'stage') go('learn'); else render();
+  if (route[0] === 'lesson' || route[0] === 'stage') go('learn'); else if (route[0] === 'guide') go('home'); else render();
 }
 function toggle(k, id) { state[k] = state[k].includes(id) ? state[k].filter(x => x !== id) : [...state[k], id]; save(); render(true); }
 
@@ -294,6 +407,9 @@ const DO = {
   'start-review'() { startReview(); go('review'); }, 'end-review'() { session = null; render(); },
   'start-exam'() { startExam($('examGroup').value, +$('examCount').value); render(); },
   'next-exam'() { nextExam(); render(); }, 'end-exam'() { exam = null; render(); },
+  listen() { startReading(); }, 'read-toggle'() { if (read.playing) pauseReading(); else { read.playing = true; keepAwake(true); speakNow(); } },
+  'read-back'() { skip(-1); }, 'read-next'() { skip(1); }, 'read-stop': stopReading,
+  'try-voice'() { speechSynthesis.cancel(); const u = read.utter = new SpeechSynthesisUtterance('Hi. This is how I sound when I read your lessons.'), v = bestVoice(); if (v) { u.voice = v; u.lang = v.lang; } u.rate = state.voice.rate; speechSynthesis.speak(u); },
   backup, 'apply-restore': applyRestore, reload: () => location.reload()
 };
 const here = () => location.hash.slice(1) || 'home', trail = [here()];
@@ -306,6 +422,8 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.go) { spots[here()] = scrollY; go(d.go); }
   else if (d.subject) { switchSubject(d.subject); scrollTo(0, 0); }
+  else if (d.jump) $(d.jump).scrollIntoView({ behavior: 'smooth' });
+  else if (d.look) { state.look = d.look; save(); applyLook(); render(true); }
   else if (d.mode) { learnMode = d.mode; render(); }
   else if (d.grade) { grade(+d.grade); render(); }
   else if (d.do) DO[d.do](b);
@@ -317,6 +435,9 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'subj') switchSubject(t.value);
+  else if (t.id === 'voice') { state.voice.name = t.value; save(); }
+  else if (t.id === 'rate') { state.voice.rate = +t.value; save(); }
+  else if (t.id === 'autonext') { state.voice.next = t.checked; save(); }
   else if (t.id === 'filter') { filter = t.value; $('results').innerHTML = results(); }
   else if (t.id === 'restore') restore(t.files[0]);
   else if (t.dataset.tick) {
@@ -345,7 +466,7 @@ async function restore(f) {
 }
 function applyRestore() {
   state = pending; if (!SUBJECTS.has(state.subject)) state.subject = 'zbrush';
-  exam = session = null; save(); render(); notify('Backup restored.'); scrollTo(0, 0);
+  exam = session = null; save(); applyLook(); render(); notify('Backup restored.'); scrollTo(0, 0);
 }
 
 /* ---------- start ---------- */
@@ -354,7 +475,7 @@ function setOffline(t) { offline = t; if ($('offline')) $('offline').textContent
 function start() {
   indexContent();
   if (!SUBJECTS.has(state.subject)) state.subject = 'zbrush';
-  onRoute();
+  applyLook(); onRoute();
   if (!('serviceWorker' in navigator) || !/^http/.test(location.protocol)) { setOffline('Offline use is not available at this address.'); return; }
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {

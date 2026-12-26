@@ -1,6 +1,6 @@
 importScripts('files.js');
 const CACHE = 'bk-academy-' + self.ACADEMY_VERSION;
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'files.js', 'manifest.json', 'icon-192.png', 'icon-512.png', ...self.ACADEMY_SUBJECT_FILES];
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'art.js', 'fonts/gabarito.woff2', 'files.js', 'manifest.json', 'icon-192.png', 'icon-512.png', ...self.ACADEMY_SUBJECT_FILES];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())
 ));

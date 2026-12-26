@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#14161b">
+<meta name="theme-color" content="#e8704f">
 <meta name="apple-mobile-web-app-title" content="BK Academy">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -11,11 +11,19 @@
 <title>BK’s AAA 3D Academy</title>
 </head>
 <body>
-<header id="top"></header>
+<header id="top"><div class="wrap bar1"><strong>BK Academy</strong></div></header>
 <p id="notice" role="status" hidden></p>
 <main id="main" tabindex="-1"><p>Loading your academy…</p><noscript>This app needs JavaScript.</noscript></main>
+<div id="player" role="region" aria-label="Reading aloud" hidden>
+<button id="playpause" class="play" data-do="read-toggle" aria-label="Pause"></button>
+<p id="playing"></p>
+<button data-do="read-back" aria-label="Back one part"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v14l-10-7zM5 5h3v14H5z"/></svg></button>
+<button data-do="read-next" aria-label="Skip this part"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14l10-7zM16 5h3v14h-3z"/></svg></button>
+<button data-do="read-stop" aria-label="Stop reading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 5L12 10.500 17.500 5 19 6.500 13.500 12 19 17.500 17.500 19 12 13.500 6.500 19 5 17.500 10.500 12 5 6.500z"/></svg></button>
+</div>
 <nav id="nav" aria-label="Main"></nav>
 <script src="files.js"></script>
+<script src="art.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
