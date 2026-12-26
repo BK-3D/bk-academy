@@ -1,7 +1,7 @@
 // The ?sw keeps this apart from the page's own copy. Sharing one address made the page's load fail now and then when offline.
 importScripts('files.js?sw');
 const CACHE = 'bk-academy-' + self.ACADEMY_VERSION;
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'art.js', 'fonts/gabarito.woff2', 'files.js', 'manifest.json', 'icon-192.png', 'icon-512.png', ...self.ACADEMY_SUBJECT_FILES];
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'art.js', 'fonts/gabarito.woff2', 'files.js', 'manifest.json', 'icon-192.png', 'icon-512.png', ...self.ACADEMY_SUBJECT_FILES, ...(self.ACADEMY_AUDIO ? [self.ACADEMY_AUDIO, 'audio/sample.mp3'] : [])];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())
 ));

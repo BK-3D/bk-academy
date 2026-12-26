@@ -1,6 +1,6 @@
 // The list of content files. sw.js reads it too, so every file here works offline.
 // After any change, run: node check.mjs --stamp
-self.ACADEMY_VERSION = '3.0-1dcf6cf7';
+self.ACADEMY_VERSION = '3.0-fdd7d6ad';
 self.ACADEMY_SUBJECT_FILES = [
   'subjects/zbrush.js',
   'subjects/zbrush-path.js',
@@ -11,3 +11,5 @@ self.ACADEMY_SUBJECT_FILES = [
   ,'subjects/marvelous-designer.js',
   'subjects/garment-workflow.js'
 ];
+// Natural voice recordings. Remove this line to use the phone's own voices only.
+self.ACADEMY_AUDIO = 'audio/index.json';

@@ -48,7 +48,7 @@ function clean(raw) {
   if (okId(raw.subject)) s.subject = raw.subject;
   if (isObj(raw.fresh) && typeof raw.fresh.day === 'string' && Number.isInteger(raw.fresh.n)) s.fresh = { day: raw.fresh.day, n: raw.fresh.n };
   if (['auto', 'light', 'dark'].includes(raw.look)) s.look = raw.look;
-  if (isObj(raw.voice)) s.voice = { rate: RATES.includes(raw.voice.rate) ? raw.voice.rate : 1, name: typeof raw.voice.name === 'string' ? raw.voice.name : '', next: raw.voice.next !== false };
+  if (isObj(raw.voice)) s.voice = { rate: RATES.includes(raw.voice.rate) ? raw.voice.rate : 1, name: typeof raw.voice.name === 'string' ? raw.voice.name : '', next: raw.voice.next !== false, natural: raw.voice.natural === true };
   return s;
 }
 let state = blank();
@@ -92,7 +92,7 @@ function item(l) {
 }
 const CHECK = '<svg viewBox="0 0 24 24"><path d="M5 13l4.500 4.500L19 7"/></svg>';
 const SOUND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9zM16 8a5.500 5.500 0 010 8l1.300 1.400a7.500 7.500 0 000-10.800z"/></svg>';
-const listenButton = t => canSpeak ? `<button class="listen" data-do="listen">${SOUND}${t}</button>` : '';
+const listenButton = t => canSpeak || clips ? `<button class="listen" data-do="listen">${SOUND}${t}</button>` : '';
 const minutes = l => Math.max(1, Math.round([l.what, l.why, l.settings, l.use, l.warning, ...l.steps].join(' ').split(' ').length / 130));
 const list = a => `<ul class="list">${a.map(item).join('')}</ul>`;
 function figure(d) {
@@ -214,9 +214,9 @@ const SCREENS = {
   },
   setup() {
     const refs = sub().refs.filter(r => safeUrl(r.url)), v = voices(), cur = bestVoice();
-    return { top: '<h1>Settings</h1>', body: `<h2 style="margin-top:0">Reading aloud</h2>${canSpeak ? `${v.length ? `<p><label>Voice<select id="voice">${v.map(x => `<option value="${esc(x.voiceURI)}" ${x === cur ? 'selected' : ''}>${esc(x.name)} (${esc(accent(x.lang))})${x.localService === false ? ', needs internet' : ''}</option>`).join('')}</select></label></p>` : '<p>The voices are still loading. Tap Hear it once, then come back here.</p>'}
+    return { top: '<h1>Settings</h1>', body: `<h2 style="margin-top:0">Reading aloud</h2>${canSpeak || clips ? `${v.length || clips ? `<p><label>Voice<select id="voice">${clips ? `<option value="" ${state.voice.name ? '' : 'selected'}>${esc(clips.voice)} (natural)</option>` : ''}${v.map(x => `<option value="${esc(x.voiceURI)}" ${x === cur && !recorded() ? 'selected' : ''}>${clips ? 'iPhone voice: ' : ''}${esc(x.name)} (${esc(accent(x.lang))})${x.localService === false ? ', needs internet' : ''}</option>`).join('')}</select></label></p>` : '<p>The voices are still loading. Tap Hear it once, then come back here.</p>'}
       <p><label>Speed<select id="rate">${RATES.map(x => `<option value="${x}" ${x === state.voice.rate ? 'selected' : ''}>${RATE_NAME[x]}</option>`).join('')}</select></label></p>
-      <label class="tick"><input type="checkbox" id="autonext" ${state.voice.next ? 'checked' : ''}><span>Go straight on to the next lesson</span></label><button data-do="try-voice">Hear it</button><p><small>The voice comes from your phone. Keep the app open while it reads, because an iPhone can stop it when the screen locks.</small></p>` : '<p>This browser can’t read aloud.</p>'}
+      <label class="tick"><input type="checkbox" id="autonext" ${state.voice.next ? 'checked' : ''}><span>Go straight on to the next lesson</span></label><button data-do="try-voice" style="margin-top:12px">Hear it</button>${clips ? `<h3 style="margin-top:22px">Save the recordings for offline</h3><p>Lessons you’ve listened to are saved on their own. To have everything with no connection, save a whole subject on Wi-Fi.</p>${[...SUBJECTS.values()].map(x => `<div class="set"><b><span>${esc(x.name)}</span></b><p id="save-${esc(x.id)}">${plural(clipsFor(x).length, 'recording')}</p><button data-do="save-clips" data-id="${esc(x.id)}">Save ${esc(x.name)}</button></div>`).join('')}` : '<p><small>The voice comes from your phone. Keep the app open while it reads, because an iPhone can stop it when the screen locks.</small></p>'}` : '<p>This browser can’t read aloud.</p>'}
       <h2>Look</h2><div class="seg">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, t]) => `<button data-look="${k}" aria-pressed="${state.look === k}">${t}</button>`).join('')}</div>
       <h2>Keep your progress safe</h2><p>Your progress and notes live only in this app on this phone, so save a backup now and then.</p><button class="primary wide" data-do="backup">Save a backup</button><p><label>Bring back a backup<input type="file" id="restore" accept="application/json,.json"></label></p><div id="restoring" hidden><p>This replaces the progress and notes in the app with the backup.</p><button class="wide" data-do="apply-restore">Replace with backup</button></div>
       <h2>Put it on your iPhone</h2><ol class="steps"><li>Open this page in Safari.</li><li>Tap Share, then Add to Home Screen.</li><li>Open BK Academy from the new icon while you’re online. Wait until this page says it’s ready offline.</li></ol><p>Always study from the icon. Safari and the icon keep separate progress.</p><p id="offline" class="good">${esc(offline)}</p>
@@ -303,7 +303,7 @@ function render(keep) {
   $('nav').innerHTML = TABS.map(([k, t, p]) => `<button data-go="${k}" ${k === tab ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>${t}</button>`).join('');
   $('main').innerHTML = page.body;
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).getPropertyValue('--hero').trim();
-  scrollTo(0, keep ? y : 0); mark();
+  scrollTo(0, keep ? y : 0); mark(); showSaved();
 }
 function applyLook() { if (state.look === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = state.look; }
 
@@ -311,7 +311,65 @@ function applyLook() { if (state.look === 'auto') delete document.documentElemen
 const canSpeak = 'speechSynthesis' in self && 'SpeechSynthesisUtterance' in self;
 const RATE_NAME = { 0.8: 'Slow', 1: 'Normal', 1.2: 'A little faster', 1.4: 'Fast' };
 const NOVELTY = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Eddy|Flo|Fred|Good News|Grandma|Grandpa|Jester|Junior|Kathy|Organ|Ralph|Reed|Rocko|Sandy|Shelley|Superstar|Trinoids|Whisper|Wobble|Zarvox)\b/;
-const read = { on: false, playing: false, at: 0, bit: 0, turn: 0, page: '', utter: null, lock: null };
+const read = { clip: '', cue: -1, on: false, playing: false, at: 0, bit: 0, turn: 0, page: '', utter: null, lock: null };
+/* Recordings: one mp3 per lesson or workflow, with a start time and a text hash for every part. */
+const CLIPS = 'academy-audio', player = new Audio();
+let clips = null, held = null;                 // held: the next recording, fetched early so there is no gap
+const hashText = t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); };
+const recorded = () => !!clips && !state.voice.name;
+async function clipBlob(url) {
+  const box = self.caches ? await caches.open(CLIPS).catch(() => null) : null, hit = box && await box.match(url);
+  if (hit) return hit.blob();
+  const got = await fetch(url); if (!got.ok) throw new Error('missing recording');
+  const blob = await got.blob(); box?.put(url, new Response(blob, { headers: { 'content-type': 'audio/mpeg' } })).catch(() => {});
+  return blob;
+}
+function clipFits(page) {                      // a recording that no longer matches the text is not used
+  const c = clips.pages[page]; if (!c) return false; const known = new Set(c.c.map(x => x[1]));
+  return lines().every(el => el.closest('#q-lesson') || known.has(hashText(textOf(el))));
+}
+function playBlob(page, blob) {
+  if (player.src.startsWith('blob:')) URL.revokeObjectURL(player.src);
+  read.clip = page; read.cue = -1; player.src = URL.createObjectURL(blob); player.defaultPlaybackRate = player.playbackRate = state.voice.rate;
+  if ('mediaSession' in navigator && self.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({ title: LESSON.get(page.slice(7))?.title || GUIDE.get(page.slice(6))?.title || '', artist: 'BK Academy', artwork: [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' }] });
+  return player.play();
+}
+function followClip() {
+  const cues = clips.pages[read.clip]?.c; if (!cues || !read.on) return;
+  let i = cues.length - 1; while (i > 0 && cues[i][0] > player.currentTime + 0.05) i--;
+  if (i === read.cue || here() !== read.clip) return; read.cue = i;
+  const same = cues.slice(0, i).filter(c => c[1] === cues[i][1]).length;   // headings such as "Do this" come up more than once
+  const at = lines().map((el, n) => hashText(textOf(el)) === cues[i][1] ? n : -1).filter(n => n >= 0)[same];
+  if (at >= 0) { read.at = at; mark(true); }
+}
+function holdNext() {
+  held = null; const l = route[0] === 'lesson' && LESSON.get(route[1]), next = l && state.voice.next && nextLesson(l), page = next && 'lesson-' + next.id;
+  if (page && clips.pages[page]) clipBlob(clips.pages[page].f).then(blob => { held = { page, blob }; }).catch(() => {});
+}
+player.addEventListener('timeupdate', followClip);
+player.addEventListener('playing', () => { if (read.on && read.clip) { read.playing = true; mark(); } });
+player.addEventListener('pause', () => { if (read.on && read.clip && !player.ended) { read.playing = false; mark(); } });
+player.addEventListener('ended', () => { if (read.on && read.clip) finished(); });
+if ('mediaSession' in navigator) for (const [k, f] of Object.entries({ play: () => player.play(), pause: () => player.pause(), previoustrack: () => skip(-1), nexttrack: () => skip(1) })) try { navigator.mediaSession.setActionHandler(k, f); } catch (e) { /* not supported */ }
+async function savedClips() { try { const box = await caches.open(CLIPS); return new Set((await box.keys()).map(q => new URL(q.url).pathname.split('/').pop())); } catch (e) { return new Set(); } }
+const clipsFor = s => clips ? [...s.lessons.map(l => 'lesson-' + l.id), ...s.guides.map(g => 'guide-' + g.id)].map(p => clips.pages[p]).filter(Boolean) : [];
+let saving = '';
+async function saveClips(id) {
+  if (saving) return; const s = SUBJECTS.get(id), have = await savedClips(), todo = clipsFor(s).filter(c => !have.has(c.f.split('/').pop())); let done = 0, bad = 0; saving = id; navigator.storage?.persist?.().catch(() => {});
+  const tell = t => { const el = $('save-' + id); if (el) el.textContent = t; };
+  const work = async () => { for (let c; (c = todo.shift());) { try { await clipBlob(c.f); done++; } catch (e) { bad++; } tell(`Saving, ${done} done, ${todo.length} to go`); } };
+  const total = todo.length; await Promise.all([work(), work(), work()]); saving = '';
+  const now = await savedClips(), left = clipsFor(s).filter(c => !now.has(c.f.split('/').pop())).length;
+  tell(left ? `${total - left} saved, ${left} still missing. Check your connection and free space, then try again.` : 'Saved. Works offline.');
+}
+async function showSaved() {
+  if (route[0] !== 'setup' || !clips || saving) return; const have = await savedClips();
+  for (const s of SUBJECTS.values()) { const el = $('save-' + s.id), all = clipsFor(s), n = all.filter(c => have.has(c.f.split('/').pop())).length; if (el) el.textContent = !all.length ? 'No recordings yet.' : n === all.length ? 'Saved. Works offline.' : `${n} of ${all.length} saved. ${Math.round(all.reduce((t, c) => t + c.b, 0) / 1e6)} MB in all.`; }
+}
+/* A blink of silence. Playing it inside the tap lets an iPhone start the real sound a moment later. */
+const SILENCE = 'data:audio/wav;base64,' + btoa('RIFF\xb4\x01\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\x90\x01\0\0' + '\x80'.repeat(400));
+/* Recordings of text that has since changed are thrown away. */
+async function dropOldClips() { try { const box = await caches.open(CLIPS), keep = new Set(Object.values(clips.pages).map(c => c.f.split('/').pop())); for (const q of await box.keys()) if (!keep.has(new URL(q.url).pathname.split('/').pop())) await box.delete(q); } catch (e) { /* no storage here */ } }
 const accent = lang => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(lang.replace('_', '-').split('-').pop()); } catch (e) { return lang; } };
 function voices() {
   if (!canSpeak) return [];
@@ -357,20 +415,42 @@ function speakNow(move = true) {
 function finished() {
   const l = route[0] === 'lesson' && LESSON.get(route[1]), next = l && state.voice.next && nextLesson(l);
   if (!next) return stopReading();
+  if (read.clip && held?.page === 'lesson-' + next.id) playBlob(held.page, held.blob).catch(() => {});
   read.carry = true; go('lesson-' + next.id);
 }
 async function keepAwake(on) {
   try { if (on && !read.lock) { read.lock = await navigator.wakeLock?.request('screen') || null; read.lock?.addEventListener('release', () => { read.lock = null; }); if (!read.playing) read.lock?.release(); } else if (!on) await read.lock?.release(); } catch (e) { /* the screen may sleep; reading still works */ }
 }
-function startReading(at = 0) { read.on = read.playing = true; read.at = at; read.bit = 0; read.page = here(); keepAwake(true); speakNow(); }
-function pauseReading() { read.playing = false; read.turn++; if (canSpeak) speechSynthesis.cancel(); keepAwake(false); mark(); }
-function stopReading() { read.on = false; pauseReading(); }
-function skip(n) { read.at = Math.max(0, Math.min(lines().length - 1, read.at + n)); read.bit = 0; if (read.playing) speakNow(); else mark(true); }
+async function startReading() {
+  const page = read.page = here(), turn = ++read.turn; read.on = read.playing = true; read.at = 0; read.bit = 0;
+  if (recorded() && clipFits(page)) {
+    if (canSpeak) speechSynthesis.cancel();
+    if (read.clip === page && !player.paused) { mark(true); holdNext(); return; }
+    read.clip = ''; mark(true);
+    if (player.paused) { player.src = SILENCE; player.play().catch(() => {}); }
+    try {
+      const blob = await clipBlob(clips.pages[page].f); if (turn !== read.turn || !read.on) return;
+      await playBlob(page, blob); holdNext(); return;
+    } catch (e) {
+      if (turn !== read.turn || !read.on) return; read.clip = '';
+      if (e.name === 'NotAllowedError') { read.playing = false; read.clip = page; mark(); return notify('Tap play to start.'); }
+      notify('This recording isn’t saved on your phone, so you’re hearing the phone’s voice. You can save them all in Settings.');
+    }
+  } else { read.clip = ''; player.pause(); }
+  if (!canSpeak) return stopReading();
+  keepAwake(true); speakNow();
+}
+function pauseReading() { read.playing = false; read.turn++; player.pause(); if (canSpeak) speechSynthesis.cancel(); keepAwake(false); mark(); }
+function stopReading() { read.on = false; pauseReading(); read.clip = ''; held = null; }
+function playOn() { if (!read.clip && recorded() && clipFits(here())) return startReading(); read.playing = true; if (read.clip) { player.play().catch(() => {}); mark(); } else { keepAwake(true); speakNow(); } }
+function skip(n) {
+  if (read.clip) { const c = clips.pages[read.clip].c, i = Math.max(0, Math.min(c.length - 1, read.cue + n)); player.currentTime = c[i][0]; read.cue = -1; followClip(); return; }
+  read.at = Math.max(0, Math.min(lines().length - 1, read.at + n)); read.bit = 0; if (read.playing) speakNow(); else mark(true); }
 if (canSpeak) {
   speechSynthesis.getVoices();
   speechSynthesis.addEventListener?.('voiceschanged', () => { if (route[0] === 'setup' && !document.activeElement?.closest?.('select')) render(true); });
   addEventListener('pagehide', () => speechSynthesis.cancel());
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && read.playing) { keepAwake(true); setTimeout(() => { if (read.playing && !speechSynthesis.speaking) speakNow(); }, 400); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && read.playing && !read.clip) { keepAwake(true); setTimeout(() => { if (read.playing && !speechSynthesis.speaking) speakNow(); }, 400); } });
 }
 const hash = () => { const m = /^(\w+)(?:-(.+))?$/.exec(location.hash.slice(1)); return m && Object.hasOwn(SCREENS, m[1]) ? [m[1], m[2]] : ['home']; };
 const spots = {}; let restoreY = null;
@@ -407,9 +487,10 @@ const DO = {
   'start-review'() { startReview(); go('review'); }, 'end-review'() { session = null; render(); },
   'start-exam'() { startExam($('examGroup').value, +$('examCount').value); render(); },
   'next-exam'() { nextExam(); render(); }, 'end-exam'() { exam = null; render(); },
-  listen() { startReading(); }, 'read-toggle'() { if (read.playing) pauseReading(); else { read.playing = true; keepAwake(true); speakNow(); } },
+  listen() { startReading(); }, 'read-toggle'() { if (read.playing) pauseReading(); else playOn(); },
   'read-back'() { skip(-1); }, 'read-next'() { skip(1); }, 'read-stop': stopReading,
-  'try-voice'() { speechSynthesis.cancel(); const u = read.utter = new SpeechSynthesisUtterance('Hi. This is how I sound when I read your lessons.'), v = bestVoice(); if (v) { u.voice = v; u.lang = v.lang; } u.rate = state.voice.rate; speechSynthesis.speak(u); },
+  'save-clips': b => saveClips(b.dataset.id),
+  'try-voice'() { stopReading(); if (recorded()) { player.src = clips.sample; player.playbackRate = state.voice.rate; player.play().catch(() => notify('Connect to the internet to hear this voice.')); return; } speechSynthesis.cancel(); const u = read.utter = new SpeechSynthesisUtterance('Hi. This is how I sound when I read your lessons.'), v = bestVoice(); if (v) { u.voice = v; u.lang = v.lang; } u.rate = state.voice.rate; speechSynthesis.speak(u); },
   backup, 'apply-restore': applyRestore, reload: () => location.reload()
 };
 const here = () => location.hash.slice(1) || 'home', trail = [here()];
@@ -435,8 +516,8 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'subj') switchSubject(t.value);
-  else if (t.id === 'voice') { state.voice.name = t.value; save(); }
-  else if (t.id === 'rate') { state.voice.rate = +t.value; save(); }
+  else if (t.id === 'voice') { state.voice.name = t.value; save(); stopReading(); }
+  else if (t.id === 'rate') { state.voice.rate = player.defaultPlaybackRate = player.playbackRate = +t.value; save(); }
   else if (t.id === 'autonext') { state.voice.next = t.checked; save(); }
   else if (t.id === 'filter') { filter = t.value; $('results').innerHTML = results(); }
   else if (t.id === 'restore') restore(t.files[0]);
@@ -476,6 +557,7 @@ function start() {
   indexContent();
   if (!SUBJECTS.has(state.subject)) state.subject = 'zbrush';
   applyLook(); onRoute();
+  if (self.ACADEMY_AUDIO) fetch(self.ACADEMY_AUDIO).then(x => x.json()).then(x => { clips = x; if (!state.voice.natural) { state.voice.natural = true; state.voice.name = ''; save(); } dropOldClips(); if (!read.on && !document.activeElement?.matches?.('input,textarea,select')) render(true); }).catch(() => {});
   if (!('serviceWorker' in navigator) || !/^http/.test(location.protocol)) { setOffline('Offline use is not available at this address.'); return; }
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {

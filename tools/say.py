@@ -1,0 +1,17 @@
+"""How the app's words are said: spelling fixes first, then exact sounds for names a voice gets wrong."""
+import re
+from misaki import en,espeak
+_g={}
+def g2p(british):
+    if british not in _g: _g[british]=en.G2P(trf=False,british=british,fallback=espeak.EspeakFallback(british=british))
+    return _g[british]
+W={'remesh':'ɹimˈɛʃ','Remesh':'ɹimˈɛʃ','remeshing':'ɹimˈɛʃɪŋ','Remeshing':'ɹimˈɛʃɪŋ','remeshed':'ɹimˈɛʃt','ZRemeshing':'zˈi ɹimˈɛʃɪŋ','FreeHand':'fɹˈihˌænd','PolyGroup':'pˈɑliɡɹˌup','PolyGroups':'pˈɑliɡɹˌups','Polygroup':'pˈɑliɡɹˌup','polymesh':'pˈɑlimˌɛʃ','PolyMesh':'pˈɑlimˌɛʃ','MatCaps':'mˈætkˌæps','LightBox':'lˈItbˌɑks','Config':'kˈɑnfɪɡ','config':'kˈɑnfɪɡ','DamStandard':'dˈæm stˈændəɹd','SnakeHook':'snˈAk hˈʊk','ClayBuildup':'klˈA bˈɪldˌʌp','LazyRadius':'lˈAzi ɹˈAdiəs','LazyStep':'lˈAzi stˈɛp','pixol':'pˈɪksᵊl','PolyPainting':'pˈɑlipˌAntɪŋ','Polypainting':'pˈɑlipˌAntɪŋ','polypainting':'pˈɑlipˌAntɪŋ','reproject':'ɹipɹəʤˈɛkt','retopologized':'ˌɹitəpˈɑləʤˌIzd','retopologizing':'ˌɹitəpˈɑləʤˌIzɪŋ','ZRemesher':'zˈi ɹimˈɛʃəɹ','ZRemesh':'zˈi ɹimˈɛʃ','DynaMesh':'dˈInəmˌɛʃ','GoZ':'ɡˌOzˈi','ZSpheres':'zˈisfˌɪɹz','ZSphere':'zˈisfˌɪɹ','ZModeler':'zˈimˌɑdᵊləɹ','ZSketch':'zˈiskˌɛʧ','ZAdd':'zˈi ˈæd','ZSub':'zˈi sˈʌb','ZPlugin':'zˈi plˈʌɡɪn','SubTools':'sˈʌbtˌulz','SubTool':'sˈʌbtˌul','Retopo':'ɹitˈɑpO','retopo':'ɹitˈɑpO','retopologize':'ˌɹitəpˈɑləʤˌIz','Retopologize':'ˌɹitəpˈɑləʤˌIz','retopology':'ˌɹitəpˈɑləʤi','Retopology':'ˌɹitəpˈɑləʤi','polygroups':'pˈɑliɡɹˌups','polygroup':'pˈɑliɡɹˌup','Polygroups':'pˈɑliɡɹˌups','PolyFrame':'pˈɑlifɹˌAm','polypaint':'pˈɑlipˌAnt','PolyPaint':'pˈɑlipˌAnt','Polypaint':'pˈɑlipˌAnt','UVs':'jˌuvˈiz','texel':'tˈɛksᵊl','Texel':'tˈɛksᵊl','quads':'kwˈɑdz','Quads':'kwˈɑdz','quad':'kwˈɑd','Quad':'kwˈɑd','NanoMesh':'nˈænOmˌɛʃ','ArrayMesh':'əɹˈAmˌɛʃ','FiberMesh':'fˈIbəɹmˌɛʃ','InsertMesh':'ˈɪnsəɹtmˌɛʃ','LazyMouse':'lˈAzimˌWs','MatCap':'mˈætkˌæp','LODs':'ˌɛlOdˈiz','LOD':'ˌɛlOdˈi'}
+R=[(r'px/cm','pixels per centimeter'),(r'^> or <','Greater than or less than'),(r'_(?=\W|$)',''),(r'\bDragRect\b','drag rect'),(r'\bDragDot\b','drag dot'),(r'\bCreaseLvl\b','crease level'),(r'\bStoreMT\b','store M T'),(r'\bBackfaceMask\b','backface mask'),(r'\bmacOS\b','mac O S'),(r'\bcm\b(?<!\d cm)(?<!\dcm)','centimeters'),(r'\bpolyRetopo\b','poly retopo'),(r'(?<=\d)\s?[-–]\s?(?=\d)',' to '),(r'\s&\s',' and '),(r'(\d)\s?%',r'\1 percent'),(r'\s>\s',', then '),(r'\bCtrl\b','Control'),(r'(\w)\s?\+\s?(?=\w)',r'\1 plus '),(r'\b1\s?mm\b','1 millimeter'),(r'(\d)\s?mm\b(?=\s(?:horn|guide|body|cube|grid|gap|offset|particle|thick\b(?!en)|seam))',r'\1 millimeter'),(r'(\d)\s?mm\b',r'\1 millimeters'),(r'\b1\s?cm\b','1 centimeter'),(r'(\d)\s?cm\b(?=\s(?:horn|guide|body|cube|grid|gap|offset|particle|thick\b(?!en)|seam))',r'\1 centimeter'),(r'(\d)\s?cm\b',r'\1 centimeters'),(r'\b1\s?px\b','1 pixel'),(r'(\d)\s?px\b(?=\s(?:horn|guide|body|cube|grid|gap|offset|particle|thick\b(?!en)|seam))',r'\1 pixel'),(r'(\d)\s?px\b',r'\1 pixels'),(r'\bPolyF\b','PolyFrame'),(r'\bSmt\b','Smooth'),(r'\bSDiv\b','S div'),(r'\bRf\b','R F'),(r'\s/\s',' or '),(r'(?<=[A-Za-z])/(?=[A-Za-z])',' or '),(r'×',' by '),(r'_',' '),(r'[“”"]',''),(r'’',"'"),(r'\s+',' ')]
+P=re.compile(r'\b('+'|'.join(sorted(map(re.escape,W),key=len,reverse=True))+r')\b')
+def clean(t):
+    for a,b in R: t=re.sub(a,b,t)
+    t=t.strip()
+    if t and t[-1] not in '.!?:': t+='.'
+    return t.replace(':','.') if t.endswith(':') else t
+def phon(t,british=False):
+    return g2p(british)(P.sub(lambda m:f'[{m[1]}](/{W[m[1]]}/)',clean(t)))[0]

@@ -56,12 +56,21 @@ for (const [f, p] of packs) for (const g of p.guides || []) {
     if (s.diagram && !D.has(s.diagram)) e(`unknown diagram ${s.diagram}`);
   });
 }
+if (box.self.ACADEMY_AUDIO) {
+  const f = path.join(here, box.self.ACADEMY_AUDIO), a = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null;
+  if (!a) errs.push('audio/index.json is missing'); else {
+    if (!fs.existsSync(path.join(here, a.sample))) errs.push('the voice sample is missing');
+    for (const [p, c] of Object.entries(a.pages)) if (!fs.existsSync(path.join(here, c.f)) || fs.statSync(path.join(here, c.f)).size !== c.b) errs.push(`recording for ${p} is missing or cut short`);
+    const none = [...[...L.keys()].map(i => 'lesson-' + i), ...[...G].map(i => 'guide-' + i)].filter(p => !a.pages[p]);
+    if (none.length) warns.push(`${none.length} lessons have no recording and use the phone's voice: ${none.slice(0, 5).join(', ')}`);
+  }
+}
 console.log(`${G.size} guides, ${L.size} lessons, ${S.size} stages, ${D.size} diagrams. Correct answer positions: ${JSON.stringify(pos)}`);
 warns.forEach(w => console.log('note: ' + w)); errs.forEach(e => console.log('ERROR ' + e));
 if (errs.length) process.exit(1);
 if (stamp) {
   const h = crypto.createHash('sha256');
-  for (const f of ['index.html', 'style.css', 'app.js', 'art.js', 'fonts/gabarito.woff2', 'sw.js', 'manifest.json', ...box.self.ACADEMY_SUBJECT_FILES]) h.update(f).update(fs.readFileSync(path.join(here, f)));
+  for (const f of ['index.html', 'style.css', 'app.js', 'art.js', 'fonts/gabarito.woff2', 'sw.js', 'manifest.json', ...(box.self.ACADEMY_AUDIO ? [box.self.ACADEMY_AUDIO] : []), ...box.self.ACADEMY_SUBJECT_FILES]) h.update(f).update(fs.readFileSync(path.join(here, f)));
   const v = '3.0-' + h.digest('hex').slice(0, 8), p = path.join(here, 'files.js');
   fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/ACADEMY_VERSION = '[^']*'/, `ACADEMY_VERSION = '${v}'`)); console.log('version ' + v);
 }
