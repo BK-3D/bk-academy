@@ -485,12 +485,17 @@ function start() {
     .catch(() => setOffline('Not ready offline yet. Connect to the internet and open the app again.'));
   navigator.storage?.persist?.().catch(() => {});
 }
-(function load(files) {
+function load(files) {
   let left = files.length, failed = 0;
   const one = bad => { failed += bad; if (!--left) { start(); if (failed) notify('Some lessons could not be loaded. Close the app and open it again.'); } };
-  if (!left) return start();
   for (const f of files) {
     const s = document.createElement('script'); s.src = f; s.async = false;
     s.onload = () => one(0); s.onerror = () => one(1); document.head.append(s);
   }
-})(self.ACADEMY_SUBJECT_FILES);
+}
+(function ready(tries) {
+  if (self.ACADEMY_SUBJECT_FILES) return load(self.ACADEMY_SUBJECT_FILES);
+  if (!tries) { $('main').innerHTML = '<p>The lessons did not load. Close the app and open it again.</p>'; return; }
+  const s = document.createElement('script'); s.src = 'files.js?again=' + tries;
+  s.onload = s.onerror = () => ready(tries - 1); document.head.append(s);
+})(3);
