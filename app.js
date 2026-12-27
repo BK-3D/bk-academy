@@ -317,11 +317,11 @@ const CLIPS = 'academy-audio', player = new Audio();
 let clips = null, held = null;                 // held: the next recording, fetched early so there is no gap
 const hashText = t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); };
 const recorded = () => !!clips && !state.voice.name;
-async function clipBlob(url) {
+async function clipBlob(url, wait) {             // wait: finish saving before returning
   const box = self.caches ? await caches.open(CLIPS).catch(() => null) : null, hit = box && await box.match(url);
   if (hit) return hit.blob();
   const got = await fetch(url); if (!got.ok) throw new Error('missing recording');
-  const blob = await got.blob(); box?.put(url, new Response(blob, { headers: { 'content-type': 'audio/mpeg' } })).catch(() => {});
+  const blob = await got.blob(); const put = box?.put(url, new Response(blob, { headers: { 'content-type': 'audio/mpeg' } })).catch(() => {}); if (wait) await put;
   return blob;
 }
 function clipFits(page) {                      // a recording that no longer matches the text is not used
@@ -357,7 +357,7 @@ let saving = '';
 async function saveClips(id) {
   if (saving) return; const s = SUBJECTS.get(id), have = await savedClips(), todo = clipsFor(s).filter(c => !have.has(c.f.split('/').pop())); let done = 0, bad = 0; saving = id; navigator.storage?.persist?.().catch(() => {});
   const tell = t => { const el = $('save-' + id); if (el) el.textContent = t; };
-  const work = async () => { for (let c; (c = todo.shift());) { try { await clipBlob(c.f); done++; } catch (e) { bad++; } tell(`Saving, ${done} done, ${todo.length} to go`); } };
+  const work = async () => { for (let c; (c = todo.shift());) { try { await clipBlob(c.f, true); done++; } catch (e) { bad++; } tell(`Saving, ${done} done, ${todo.length} to go`); } };
   const total = todo.length; await Promise.all([work(), work(), work()]); saving = '';
   const now = await savedClips(), left = clipsFor(s).filter(c => !now.has(c.f.split('/').pop())).length;
   tell(left ? `${total - left} saved, ${left} still missing. Check your connection and free space, then try again.` : 'Saved. Works offline.');

@@ -1,6 +1,6 @@
 // The list of content files. sw.js reads it too, so every file here works offline.
 // After any change, run: node check.mjs --stamp
-self.ACADEMY_VERSION = '3.0-fdd7d6ad';
+self.ACADEMY_VERSION = '3.0-27bc36c4';
 self.ACADEMY_SUBJECT_FILES = [
   'subjects/zbrush.js',
   'subjects/zbrush-path.js',
